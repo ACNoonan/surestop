@@ -43,7 +43,7 @@ docs/
 optunahub/package/pruners/conformal/
                           the registry entry, self-contained. Merged into optuna/optunahub-registry as
                           pruners/conformal (PR #417, 2026-10-07). This copy is 0.3.0, with the
-                          conditional guarantee, and is ahead of the registry until PR #456
-                          (opened 2026-11-18) merges; after that, keep the two identical
+                          conditional guarantee, and matches the registry since PR #456 merged
+                          (2026-12-02); keep the two identical
 .github/workflows/test.yml   tests plus the reproduction and the comparison, on three Python versions
 ```
