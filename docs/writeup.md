@@ -126,9 +126,9 @@ standard deviation of 0.013 nats, so the good runs are close to interchangeable,
 bound protects every good run, which is a different job.
 
 That points the rule away from sweeps and toward fleets of runs where each good one matters:
-seed replicates, nightly retrains, per-customer fine-tunes. Those repeat one process, so the runs
-are exchangeable, and they come with an acceptance bar to use as τ. We have not measured any of
-them.
+per-customer fine-tunes, small models retrained on a schedule, large seed studies. Those repeat
+one process, so the runs are exchangeable, and they come with an acceptance bar to use as τ. We
+have not measured any of them.
 
 ## The conditional guarantee
 
@@ -139,7 +139,8 @@ good run is exchangeable with those m, so it scores above the k-th smallest of t
 probability 1 − k/(m+1), which is at most α. This is the one-class calibration Xie et al. use.
 
 It needs at least ⌈1/α⌉ − 1 good calibration runs: 19 at α = 0.05, which at this pool's good
-fraction is about 120 runs. In the table above it calibrates on 200. On the 200 runs it then
+fraction is 114 runs on average and 156 to be 95% sure of having them (`calibration_size`). In
+the table above it calibrates on 200. On the 200 runs it then
 judges, it skips about 58% of the evaluations and kills about 3% of the good runs. Like the
 comparison, this was measured after the pool closed.
 

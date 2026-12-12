@@ -1,9 +1,9 @@
 """surestop — stop bad runs early, with a bound on how often you stop one that would have ended well."""
 
-from .core import KillRule, NotEnoughCalibration, last_value
+from .core import KillRule, NotEnoughCalibration, calibration_size, last_value
 
 __version__ = "0.3.0"
-__all__ = ["KillRule", "NotEnoughCalibration", "last_value", "ConformalPruner"]
+__all__ = ["KillRule", "NotEnoughCalibration", "calibration_size", "last_value", "ConformalPruner"]
 
 
 from typing import Any

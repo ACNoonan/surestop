@@ -18,14 +18,24 @@ in this repository, and two scripts check that the package reproduces every numb
 **Use it when every good run matters.** The bound protects each good run, so it earns its cost
 where losing one is expensive:
 
-- seed replicates for a paper, where each finished run is a data point;
-- nightly retrains or per-customer fine-tunes, where a killed good run is a missed delivery;
-- training with high seed variance, where a run that starts slowly can still end well.
+- per-customer fine-tunes, where a killed good run is a missed delivery;
+- fleets of small models retrained on a schedule, such as one forecaster per store or one
+  adapter per market;
+- collecting every good run instead of the best one, for an ensemble, a model soup or a pool of
+  teachers;
+- pass-rate studies over hundreds of seeds, where the question is what share of runs reach a
+  bar. Under the joint guarantee the measured share is low by at most α in expectation.
 
-These jobs also meet the rule's two requirements without effort. They repeat one process, so the
-runs are exchangeable, and they come with an acceptance bar, which is the threshold the rule
-needs. None of these settings has been measured yet. The measurement below is a hyperparameter
-sweep.
+The first two also meet the rule's requirements without effort. They repeat one process, so the
+runs are exchangeable, they come with an acceptance bar, which is the threshold the rule needs,
+and they run often enough to calibrate. When customers or stores differ in loss scale, measure
+each run against its own baseline so that one bar fits all of them.
+
+**It is too small a tool for a handful of seeds.** A paper with 5 to 20 seed replicates is below
+the calibration floor ([how many runs](#how-many-calibration-runs)), and killing seeds censors
+the mean it reports.
+
+None of these settings has been measured yet. The measurement below is a hyperparameter sweep.
 
 **For finding one winner, ASHA is the better tool.** A sweep needs one winner and
 can afford to lose most of its good runs. On the 400 measured runs, successive halving killed 79%
@@ -73,6 +83,40 @@ default, `guarantee="joint"`, bounds the fraction of all runs that are good and 
 [Two guarantees](#two-guarantees) explains the difference. The conditional guarantee is new in
 0.3.0.
 
+### How many calibration runs
+
+`calibration_size` answers that before you spend the runs. It is on `main` and not yet in a PyPI
+release.
+
+```python
+from surestop import calibration_size
+
+calibration_size(alpha=0.05)                                    # 19, the hard floor
+calibration_size(alpha=0.05, good_fraction=1/6,
+                 guarantee="conditional")                       # 156
+```
+
+The conditional rule needs 19 *good* calibration runs at α = 0.05. When a sixth of runs are
+good, 114 runs give 19 good ones on average, and it takes 156 to have them with 95% probability
+(`confidence=0.95`, the default). Under the joint guarantee, passing `good_fraction` gives the
+size at which the threshold is finite, so the rule does not kill every run: 36 runs when 8% of
+runs are good. It sizes the calibration set for the rule to exist, and says nothing about how
+much compute the rule then saves.
+
+### As an alarm
+
+`should_kill` does not have to kill anything. On a scheduled retrain, treat `True` as "this run
+is unlikely to meet its bar" and page someone at that evaluation instead of at the end. The same
+bound then reads as a false-alarm rate: under `guarantee="conditional"`, a retrain that would
+have met the bar raises the alarm with probability at most α.
+
+The bound covers runs drawn from the process you calibrated on. A retrain that fails because the
+data pipeline broke is not one of those, which is the case you want flagged, but the bound says
+nothing about how early the alarm fires for it. Recalibrate when the process changes. This use
+has not been measured.
+
+### From OptunaHub
+
 The same pruner is in the OptunaHub registry as
 [`pruners/conformal`](https://github.com/optuna/optunahub-registry/tree/main/package/pruners/conformal),
 so an Optuna user can load it without installing surestop:
@@ -117,7 +161,8 @@ likely to fall in any of the m+1 positions among them, and it lands above the k-
 probability 1 − k/(m+1), which that choice of k keeps at or below α.
 
 The conditional rule costs more in two ways. It needs at least ⌈1/α⌉ − 1 good calibration runs,
-which is 19 at α = 0.05 and about 120 calibration runs when a sixth of runs are good. It also
+which is 19 at α = 0.05. When a sixth of runs are good that is 114 calibration runs on average,
+and 156 to be 95% sure of having them ([how many runs](#how-many-calibration-runs)). It also
 saves less compute, because a threshold that spares 95% of good runs sits higher than one that
 spares two thirds of them.
 
@@ -203,7 +248,7 @@ final loss minus the pool's best.
 - **Against ASHA, SureStop costs less in total once a killed good run costs about 3 full runs.**
   The break-even is ASHA's extra compute saved, in full runs, divided by the extra good runs it
   kills: (0.878 − 0.629) × 400 / ((0.794 − 0.266) × 65) = 99.6 / 34.3 = 2.9 for the joint rule,
-  and 4.7 for the conditional one. A lost seed replicate or a missed delivery plausibly costs
+  and 4.7 for the conditional one. A missed delivery or a lost member of an ensemble plausibly costs
   that much. A sweep trial you can rerun does not, so a sweep should use ASHA. The script prints
   the break-even for every arm against ASHA and against median pruning with warmup.
 - **In this pool that protection changes the sweep's result by almost nothing.** Final losses

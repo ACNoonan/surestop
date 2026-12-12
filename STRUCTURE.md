@@ -23,6 +23,7 @@ pyproject.toml            builds surestop from src/
 src/surestop/
   core.py                 KillRule: fit on completed curves, decide on partial ones; joint or
                           conditional guarantee
+                          calibration_size: how many calibration runs either guarantee needs
   optuna_pruner.py        ConformalPruner: shadow mode for n_calibration trials, then frozen
 tests/
   test_core.py            both bounds hold on exchangeable synthetic runs; a 2× leak fails the same checks

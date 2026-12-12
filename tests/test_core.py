@@ -1,11 +1,12 @@
 """The bound, a negative control that proves the bound check can fail, and the rule's edges."""
 
 import math
+import warnings
 
 import numpy as np
 import pytest
 
-from surestop import KillRule, NotEnoughCalibration
+from surestop import KillRule, NotEnoughCalibration, calibration_size
 
 T = 30
 
@@ -135,3 +136,65 @@ def test_conditional_needs_enough_good_runs():
 def test_unknown_guarantee_raises():
     with pytest.raises(ValueError):
         KillRule(guarantee="marginal").fit(synth(100, np.random.default_rng(13)))
+
+
+# ── calibration_size ──────────────────────────────────────────────────────────
+def fit_failure_rate(n, good_fraction, guarantee, reps=1000, seed=20):
+    """Share of calibration sets of size n on which fit() raises, or warns that it kills every run."""
+    from scipy.stats import norm
+    tau = 2.17 + 0.013 * norm.ppf(good_fraction)  # synth() finals are N(2.17, 0.013)
+    rng, failed = np.random.default_rng(seed), 0
+    for _ in range(reps):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", RuntimeWarning)
+                KillRule(alpha=0.05, guarantee=guarantee, good_threshold=tau).fit(synth(n, rng))
+        except (NotEnoughCalibration, RuntimeWarning):
+            failed += 1
+    return failed / reps, math.sqrt(0.05 * 0.95 / reps)
+
+
+@pytest.mark.parametrize("alpha", [0.01, 0.05, 0.1, 0.2, 0.3])
+def test_calibration_size_floor_is_where_fit_stops_raising(alpha):
+    n = calibration_size(alpha)
+    rng = np.random.default_rng(14)
+    with pytest.raises(NotEnoughCalibration):
+        KillRule(alpha=alpha, good_quantile=0.5).fit(synth(n - 1, rng))
+    KillRule(alpha=alpha, good_quantile=0.5).fit(synth(n, rng))
+
+
+def test_calibration_size_conditional_gives_enough_good_runs():
+    n = calibration_size(0.05, good_fraction=1 / 6, guarantee="conditional")
+    rate, se = fit_failure_rate(n, 1 / 6, "conditional")
+    assert rate <= 0.05 + 3 * se, (n, rate)
+
+
+def test_calibration_size_negative_control_a_smaller_set_fails_the_same_check():
+    # The size that gives 19 good runs only half the time must fail the check above.
+    n = calibration_size(0.05, good_fraction=1 / 6, guarantee="conditional", confidence=0.5)
+    rate, se = fit_failure_rate(n, 1 / 6, "conditional")
+    assert not (rate <= 0.05 + 3 * se), (n, rate)
+
+
+def test_calibration_size_conditional_is_minimal():
+    from scipy.stats import binom
+    n = calibration_size(0.05, good_fraction=0.25, guarantee="conditional")
+    assert binom.sf(18, n, 0.25) >= 0.95 > binom.sf(18, n - 1, 0.25)
+
+
+def test_calibration_size_joint_gives_a_finite_threshold():
+    n = calibration_size(0.05, good_fraction=0.08)
+    assert n > calibration_size(0.05)
+    rate, se = fit_failure_rate(n, 0.08, "joint")
+    assert rate <= 0.05 + 3 * se, (n, rate)
+    rate, _ = fit_failure_rate(calibration_size(0.05), 0.08, "joint")
+    assert rate > 0.15, rate
+
+
+def test_calibration_size_rejects_what_it_cannot_answer():
+    with pytest.raises(ValueError, match="kill every run"):
+        calibration_size(0.05, good_fraction=0.05)
+    with pytest.raises(ValueError, match="good_fraction"):
+        calibration_size(0.05, guarantee="conditional")
+    with pytest.raises(ValueError):
+        calibration_size(0.05, guarantee="marginal")
