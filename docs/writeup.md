@@ -10,7 +10,9 @@ fraction of runs that were good *and* got killed stays at or below α. We tested
 fine-tuning runs under a pre-registered protocol. It kept the bound and saved about half the
 evaluation compute. It also exposed a flaw in how it decides. A small change looked like a fix on
 the same data, and a later comparison against the heuristic pruners left that fix in doubt. The
-same comparison showed where the rule is worth its cost and where it isn't.
+same comparison showed where the rule is worth its cost and where it isn't. A second
+pre-registered comparison, on LCBench, showed that plain patience stopping saves far more
+compute there.
 
 ## The rule
 
@@ -127,8 +129,51 @@ bound protects every good run, which is a different job.
 
 That points the rule away from sweeps and toward fleets of runs where each good one matters:
 per-customer fine-tunes, small models retrained on a schedule, large seed studies. Those repeat
-one process, so the runs are exchangeable, and they come with an acceptance bar to use as τ. We
-have not measured any of them.
+one process, so the runs are exchangeable, and they come with an acceptance bar to use as τ.
+
+## Against patience stopping
+
+A fleet would have most of its runs passing. ASHA ignores the bar and stops most good runs, so
+it is no rival there. Patience stopping and a loss threshold set by hand are. We pre-registered
+a comparison on LCBench (35 tabular tasks, 2,000 random configs each, 50 epochs) as the
+secondary claim of experiment CC-07 and ran it once. `reproduce/patience_baselines.py`
+re-implements that replay with the package's rule; its SureStop rows differ from the registered
+run by at most 0.1 point. Earlier versions of the conformal rule and of both thresholds had been
+run on LCBench before; patience had not.
+
+Each of 200 resplits per task draws a fold that pins the bar, a calibration fold and a test
+fold. With the bar set so that 80% of runs pass, at α = 0.05:
+
+| rule | evaluations skipped | good runs stopped before meeting the bar |
+|---|---|---|
+| SureStop conditional | 10.8% | 3.6% |
+| tuned patience | 65.5% | 3.9% |
+| tuned single-check threshold | 15.9% | 4.7% |
+| naive per-evaluation threshold | 25.4% | 8.2% |
+
+The claim was that no simple rule given the same calibration runs would stay within a 6% miss
+budget and skip a point more than SureStop. It failed. Tuned patience skips 54.75 points more
+(95% interval 49.5 to 60.0 over tasks) and is ahead on every task. Most LCBench runs stop
+improving well before the last epoch, and a run that is going nowhere stops improving too, so
+patience shortens the good runs and catches the bad ones: it skips 63.9% of the bad runs'
+evaluations against SureStop's 39.5%. The single-check threshold also beat SureStop, by 5.1
+points (3.9 to 6.2), within the budget and with no stated error rate.
+
+On our own 400 curves the picture differs. Those runs follow a decaying schedule and their loss
+keeps falling until near the end, so patience fires late and skips little. At the same bar the
+two are about level (SureStop 18.0%, tuned patience 15.6%), and with 20% of runs passing
+SureStop is far ahead (52.2% against 8.1%). That comparison is exploratory, because the arms and
+bars were chosen on that pool. That the difference between the pools is whether runs stop
+improving early is our reading of two pools, not a tested claim.
+
+So on LCBench the rule was not the way to save compute. What it does that patience cannot is
+judge a run against a bar and bound in advance how often that judgment stops a run that would
+have passed. The naive threshold row is the cost of judging against a bar without calibration:
+15.9% of good runs stopped early, 8.2% before they met the bar, against a 5% target.
+
+Three limits. A run stopped after meeting the bar counts as delivered, and the accuracy it gives
+up was not measured. The 35 tasks share one set of configs, so the interval understates the
+uncertainty. And a loose bar on a sweep is not a fleet: no production fleet has been measured.
 
 ## The conditional guarantee
 
@@ -153,8 +198,10 @@ comparison, this was measured after the pool closed.
   work does the same for mixed-integer solvers and LLM agent episodes. As far as our search found,
   nobody has applied it to pruning training runs, and no major tuning library ships a pruner with a
   stated error guarantee. `prior-art.md` has the sweep.
-- **One setting.** One model, one dataset, one horizon. Other models could have more spread
-  between runs, or less.
+- **Two settings, both sweeps.** One fine-tuning setup (one model, one dataset, one horizon)
+  and LCBench's tabular tasks. Other models could have more spread between runs, or less.
+- **Not the most compute saved.** ASHA saved more in a sweep and patience stopping saved far
+  more on LCBench.
 - **False alarms.** Even with a correct rule, a breach test on 200 runs flags about 7% of random
   splits. A single breach is weak evidence on its own.
 

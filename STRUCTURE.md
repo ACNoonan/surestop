@@ -12,6 +12,10 @@ private repository. This repository holds what a reader can install, run, and ch
 `reproduce_cc03c_RESULTS.txt`, is what a reader diffs their run against. If the two disagree, the
 package has drifted from what was measured. `reproduce/baselines_cc03c.py` is the same check for
 the comparison against median pruning and ASHA, which is exploratory.
+`reproduce/patience_baselines.py` is the same check for the comparison against patience stopping.
+Its LCBench half needs a 339 MB download, because the LCBench figshare record carries no licence
+and the curves are not redistributed here. CI runs the half that uses the 400 curves; run the
+LCBench half by hand with `--lcbench --fetch --check` before quoting its table.
 
 ## Map
 
@@ -29,6 +33,8 @@ tests/
   test_core.py            both bounds hold on exchangeable synthetic runs; a 2× leak fails the same checks
   test_optuna_pruner.py   shadow mode, pruning after, the adaptive-sampler warning
   test_baselines.py       the numpy median and ASHA rules stop where Optuna's pruners stop
+  test_patience_baselines.py   the patience comparison's SureStop arm is KillRule, stop for stop;
+                          patience and its miss count behave as described on known curves
 reproduce/
   cc03c_pool.json         400 curves × 50 evaluations, with each run's sampled config
   cc03c_targets.json      alpha, tau, both pre-registered splits, and every number recorded at close
@@ -37,8 +43,15 @@ reproduce/
   baselines_cc03c.py      whole-sweep comparison: SureStop against median pruning and ASHA,
                           with the break-even cost of a killed good run
   baselines_cc03c_RESULTS.txt   committed output
+  patience_baselines.py   SureStop against patience stopping and hand-set thresholds, at a sweep
+                          bar and a fleet bar: on the 400 curves (exploratory) and on LCBench
+                          (pre-registered as CC-07); --fetch downloads LCBench into reproduce/data/
+  patience_baselines_cc03c_RESULTS.txt     committed output, checked by CI
+  patience_baselines_lcbench_RESULTS.txt   committed output, checked by hand (needs the download)
+  data/                   the local LCBench cache, gitignored
 docs/
-  writeup.md              the measurement, what went wrong, the comparison with the heuristics, and both guarantees
+  writeup.md              the measurement, what went wrong, the comparisons with the heuristics and with
+                          patience stopping, and both guarantees
   prior-art.md            the sweep that found the mechanism taken and the application open
   hyperparameter-prior.md the frozen prior every curve was drawn from
 optunahub/package/pruners/conformal/
@@ -46,5 +59,6 @@ optunahub/package/pruners/conformal/
                           pruners/conformal (PR #417, 2026-10-07). This copy is 0.3.0, with the
                           conditional guarantee, and matches the registry since PR #456 merged
                           (2026-12-02); keep the two identical
-.github/workflows/test.yml   tests plus the reproduction and the comparison, on three Python versions
+.github/workflows/test.yml   tests plus the reproduction and both comparisons (the 400-curve half
+                          of the patience one), on three Python versions
 ```

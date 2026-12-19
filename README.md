@@ -1,26 +1,31 @@
 # SureStop
 
-**A guard for a fleet of training runs. It stops the bad ones early, with a stated bound on how
-often it stops one that would have ended well.** You pick α and say what "ended well" means. The
-rule then bounds either the fraction of all runs that were good and got killed, or the chance
-that a good run gets killed.
+**An early warning that a training run will miss its bar, with a bound on how often it warns
+about a run that would have passed.** You say what "ended well" means and pick α. SureStop flags
+or stops a run as soon as it looks unlikely to get there. The rule bounds either the fraction of
+all runs that were good and got stopped, or the chance that a good run gets stopped.
 
 Every pruner in common use (median, percentile, successive halving, Hyperband) is a heuristic,
 and none says how often it kills a run that would have finished well. This one does, under a
 condition you can check: the runs you calibrate on and the runs you judge must come from the same
 random process.
 
-It was measured on 400 real LoRA fine-tuning runs under a pre-registered protocol. The curves are
-in this repository, and two scripts check that the package reproduces every number quoted here.
+It was measured on 400 real LoRA fine-tuning runs under a pre-registered protocol, and compared
+with patience stopping on LCBench's 35 tasks under a second one. It is not the way to save the
+most compute: ASHA saved more in a sweep, and patience stopping saved far more on LCBench
+([against patience stopping](#against-patience-stopping)). The 400 curves are in this repository
+and LCBench is one download away. Three scripts reproduce every number quoted here, and CI runs
+all of them except the half that needs the download.
 
 ## When to use it, and when not
 
-**Use it when every good run matters.** The bound protects each good run, so it earns its cost
-where losing one is expensive:
+**Use it when runs have a fixed length and are judged against a bar.** It flags, early, some of
+the runs that will miss, and under `guarantee="conditional"` it bounds how often it flags a run
+that would have passed:
 
-- per-customer fine-tunes, where a killed good run is a missed delivery;
-- fleets of small models retrained on a schedule, such as one forecaster per store or one
-  adapter per market;
+- per-customer fine-tunes, where a stopped good run is a missed delivery;
+- small models retrained on a schedule, such as one forecaster per store or one adapter per
+  market;
 - collecting every good run instead of the best one, for an ensemble, a model soup or a pool of
   teachers;
 - pass-rate studies over hundreds of seeds, where the question is what share of runs reach a
@@ -31,11 +36,22 @@ runs are exchangeable, they come with an acceptance bar, which is the threshold 
 and they run often enough to calibrate. When customers or stores differ in loss scale, measure
 each run against its own baseline so that one bar fits all of them.
 
+**On LCBench, patience stopping saved far more compute.** In a pre-registered replay with the
+bar set so that 80% of runs pass, patience stopping tuned on the same finished runs skipped 65.5%
+of the evaluations and SureStop 10.8%, at a similar rate of stopping good runs too soon (3.9% and
+3.6%). Most LCBench runs stop improving well before the last epoch, and a run that is going
+nowhere stops improving too, so patience shortens the good runs and catches the bad ones. On our
+own 400 fine-tuning runs, whose loss keeps falling until near the end, patience skipped little.
+So SureStop probably has the most to offer where runs keep improving to a fixed end, which is a
+reading of two pools and not a tested claim
+([against patience stopping](#against-patience-stopping)).
+
 **It is too small a tool for a handful of seeds.** A paper with 5 to 20 seed replicates is below
 the calibration floor ([how many runs](#how-many-calibration-runs)), and killing seeds censors
 the mean it reports.
 
-None of these settings has been measured yet. The measurement below is a hyperparameter sweep.
+No production fleet has been measured. Both measurements below are hyperparameter sweeps, and
+the "80% of runs pass" bar is a loose bar on a sweep.
 
 **For finding one winner, ASHA is the better tool.** A sweep needs one winner and
 can afford to lose most of its good runs. On the 400 measured runs, successive halving killed 79%
@@ -257,12 +273,100 @@ final loss minus the pool's best.
   a sweep nothing it can measure.
 - **The conditional rule's saving is all in the second half.** Its first 200 runs calibrate and
   run in full. On the 200 it judges, it skips about 58% of the evaluations and kills about 3% of
-  the good runs. A fleet that calibrates once and then runs for months keeps that rate.
+  the good runs. A fleet that calibrates once and then runs for months would keep that rate
+  for as long as its runs stay exchangeable with the calibration runs. No fleet has been measured.
 
 Run it yourself:
 
 ```
 python reproduce/baselines_cc03c.py --check
+```
+
+## Against patience stopping
+
+When most runs pass their bar, ASHA is no rival: it ignores the bar and stops most of the good
+runs. The rules someone would actually reach for are patience stopping and a loss threshold set
+by hand. This comparison gives every rule the same finished runs to learn from and scores it on
+runs it has not seen.
+
+Each resplit draws three disjoint folds from a pool: one pins the bar τ, one calibrates, one
+scores. The bar is set so that 80% of runs pass (a loose bar, as a fleet would have) or 20% (a
+sweep). Tuned patience is the patience, from 1 to 25 evaluations, that skips the most on the
+calibration fold while stopping at most α of its good runs before they meet the bar. The tuned
+single-check threshold checks once, at the 95th percentile of the good calibration runs, at the
+evaluation where that skips the most; nothing checks its miss rate.
+
+**On LCBench, pre-registered at the 80% bar.** 35 tabular tasks, 2,000 random configs each, 50
+epochs of validation error (Zimmer, Lindauer & Hutter 2021), 200 resplits per task (10 for ASHA
+and median), α = 0.05. This was the secondary claim of experiment CC-07. Its bar, arms and pass
+criterion were fixed before these arms ran on LCBench. Earlier versions of the conformal rule
+and of both thresholds had been run on LCBench, with a different predictor and a stricter bar.
+Patience had not. With 80% of runs passing:
+
+| rule | evaluations skipped | good runs stopped early | good runs stopped before meeting the bar |
+|---|---|---|---|
+| SureStop conditional | 10.8% | 4.2% | 3.6% |
+| SureStop joint | 12.7% | 5.4% | 4.6% |
+| tuned patience | 65.5% | 96.0% | 3.9% |
+| patience 5 | 56.6% | 93.1% | 2.6% |
+| tuned single-check threshold | 15.9% | 5.5% | 4.7% |
+| naive per-evaluation threshold | 25.4% | 15.9% | 8.2% |
+| median, 5 startup, warmup 18 | 51.5% | 77.0% | 5.2% |
+| ASHA, η = 3, rungs 2/6/18 | 87.3% | 93.9% | 33.7% |
+
+The last two columns are shares of the good runs. A patience rule stops nearly every good run
+early, almost always after its best value has met the bar, so the last column is the harm.
+
+- **Tuned patience skips six times what SureStop does.** The gap is 54.75 points of
+  evaluations, with a 95% interval of 49.5 to 60.0 from a bootstrap over tasks, and patience is
+  ahead on all 35 tasks (by 11.8 to 90.8 points). The pre-registered claim was that no simple
+  rule would stay within a 6% miss budget and beat SureStop by a point. It failed.
+- **Patience also catches the bad runs.** It skips 63.9% of the evaluations of runs that miss
+  the bar, against SureStop's 39.5%.
+- **A carefully placed single check also beat SureStop.** It skips 15.9% against 10.8%, a gap
+  of 5.1 points (95% interval 3.9 to 6.2, ahead on 33 of 35 tasks), and stays within the miss
+  budget here. It comes with no stated error rate: on the 400 curves below it stopped 6.2% and
+  9.3% of good runs too soon.
+- **Median pruning with a warmup also stayed within the budget** (5.2%) and skipped 51.5%.
+- **The careless threshold breaks the budget.** The same percentile at every epoch stops 15.9%
+  of good runs early, 8.2% before they meet the bar, against a 5% target. That is the cost of
+  looking 47 times without accounting for it, which SureStop's calibration does.
+- **At the 20% bar the two are not separated.** Tuned patience skips 45.3% and SureStop
+  conditional 35.4%, a gap of 9.8 points with an interval of −0.7 to 20.8, and patience is
+  ahead on 18 of 35 tasks. The single check skips 52.4% there and stops 7.2% of good runs
+  early. This bar was not part of the pre-registered claim.
+
+**On the 400 LoRA curves, exploratory.** The arms and the bars were chosen on this pool, so
+this describes it and proves nothing. These runs follow a decaying schedule and their loss keeps
+falling until near the end, so patience fires late and skips little:
+
+| rule | skipped, 20% pass | skipped, 80% pass | good runs stopped before meeting the bar, 80% pass |
+|---|---|---|---|
+| SureStop conditional | 52.2% | 18.0% | 4.7% |
+| tuned patience | 8.1% | 15.6% | 4.3% |
+| tuned single-check threshold | 66.1% | 21.1% | 6.2% |
+
+At the 80% bar the two are about level here, and at the 20% bar SureStop is far ahead. What
+separates the two pools is probably whether runs stop improving before the end. That is a
+reading of two pools, not a tested claim.
+
+What this leaves out:
+
+- The count treats a run stopped after meeting the bar as delivered. This script does not
+  measure the accuracy such a run gives up by not running to the end.
+- Running both rules together was not tested here. Their error rates would add.
+- The 35 tasks share one set of 2,000 configs, so the interval over tasks understates the
+  uncertainty.
+- A bar that 80% of a sweep passes is not a fleet. A fleet's runs differ by data and seed, a
+  sweep's by config.
+
+Run it yourself. The 400-curve part needs nothing but this repository. The LCBench curves are
+not redistributed here, because their figshare record carries no licence, so `--fetch`
+downloads them (339 MB) and builds a local cache:
+
+```
+python reproduce/patience_baselines.py --check
+python reproduce/patience_baselines.py --lcbench --fetch --check
 ```
 
 ## What the bound does not cover
@@ -281,15 +385,20 @@ python reproduce/baselines_cc03c.py --check
 - **α = 0.05 needs at least 19 calibration runs** under the joint guarantee and 19 *good*
   calibration runs under the conditional one. The certified threshold gets loose with few good
   runs. Sweeps of a few dozen trials are too small for this.
-- **One setting only so far.** One model, one dataset, one horizon.
+- **It does not save the most compute.** ASHA saved more in a sweep, and patience stopping
+  saved far more on LCBench.
+- **It does not find every run that will miss.** The bound is on flagging a run that would have
+  passed. Nothing bounds how many failing runs it flags, or how early.
+- **Two settings so far, both sweeps.** One fine-tuning setup (one model, one dataset, one
+  horizon) and LCBench's tabular tasks. No production fleet.
 
 ## Layout
 
 | path | what |
 |---|---|
 | `src/surestop/` | `KillRule` (numpy/scipy) and `ConformalPruner` (Optuna) |
-| `tests/` | both bounds hold on synthetic exchangeable runs, the same assertions fail on a rule that leaks 2× its budget, and the baseline pruners match Optuna's |
-| `reproduce/` | the 400 curves, the pre-registered splits and targets, and two scripts with their committed output: the reproduction and the comparison against median and ASHA |
+| `tests/` | both bounds hold on synthetic exchangeable runs, the same assertions fail on a rule that leaks 2× its budget, the baseline pruners match Optuna's, and the patience comparison uses the package's rule |
+| `reproduce/` | the 400 curves, the pre-registered splits and targets, and three scripts with their committed output: the reproduction, the comparison against median and ASHA, and the comparison against patience stopping (which downloads LCBench) |
 | `docs/` | the write-up, the prior-art sweep, and the frozen hyperparameter prior the curves were drawn from |
 | `optunahub/` | the source of the OptunaHub registry entry `pruners/conformal` (this copy is 0.3.0 and matches the registry since PR #456 merged) |
 

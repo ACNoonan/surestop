@@ -15,3 +15,4 @@ jobs:
       - run: pytest -q
       - run: python reproduce/reproduce_cc03c.py
       - run: python reproduce/baselines_cc03c.py --check
+      - run: python reproduce/patience_baselines.py --check

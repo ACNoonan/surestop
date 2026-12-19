@@ -1,0 +1,39 @@
+pool LCBench, 35 tasks x 2000 configs x 50 epochs · alpha 0.05 · 200 resplits per task (tau fold 300, calibration 500, test 1200) · 10 for ASHA and median
+each number is the mean over the 35 tasks of the per-task mean over resplits
+
+sweep bar: 20% of runs good
+arm                                  saved  bad saved  good stopped  good missed
+SureStop conditional                 35.4%      43.7%          4.2%         3.7%
+SureStop joint                       60.9%      71.2%         23.6%        20.2%
+patience 5                           56.6%      55.1%         96.6%        10.9%
+tuned patience                       45.3%      44.1%         89.5%         4.7%
+tuned single-check threshold         52.4%      64.8%          7.2%         5.9%
+naive per-evaluation threshold       68.4%      81.8%         26.4%        13.3%
+ASHA, eta 3, rungs 2/6/18            87.3%      93.4%         77.8%        44.9%
+median, 5 startup, warmup 18         51.5%      57.7%         45.9%        15.8%
+median, 5 startup, no warmup         94.9%      97.1%         89.1%        79.1%
+
+saved, minus SureStop conditional's (points; bootstrap over tasks, 95%):
+  tuned patience                  +9.84 [-0.7, +20.8] · ahead on 18 of 35 tasks · per task -37.4 to +66.5
+  tuned single-check threshold   +16.96 [+12.5, +21.7] · ahead on 34 of 35 tasks · per task -1.0 to +47.3
+
+fleet bar: 80% of runs good
+arm                                  saved  bad saved  good stopped  good missed
+SureStop conditional                 10.8%      39.5%          4.2%         3.6%
+SureStop joint                       12.7%      44.8%          5.4%         4.6%
+patience 5                           56.6%      55.4%         93.1%         2.6%
+tuned patience                       65.5%      63.9%         96.0%         3.9%
+tuned single-check threshold         15.9%      63.0%          5.5%         4.7%
+naive per-evaluation threshold       25.4%      82.7%         15.9%         8.2%
+ASHA, eta 3, rungs 2/6/18            87.3%      95.7%         93.9%        33.7%
+median, 5 startup, warmup 18         51.5%      62.7%         77.0%         5.2%
+median, 5 startup, no warmup         94.9%      97.6%         96.3%        45.3%
+
+saved, minus SureStop conditional's (points; bootstrap over tasks, 95%):
+  tuned patience                 +54.75 [+49.5, +60.0] · ahead on 35 of 35 tasks · per task +11.8 to +90.8
+  tuned single-check threshold    +5.08 [+3.9, +6.2] · ahead on 33 of 35 tasks · per task -0.3 to +12.6
+
+CC-07 pre-registered the fleet-bar comparison and ran it once, on 2026-12-18. This script
+re-implements that replay with the package's KillRule, so its SureStop rows differ from the
+registered run by at most 0.1 point. The sweep-bar rows were not part of the registered claim.
+The 35 tasks share one set of 2,000 configs, so the intervals understate the uncertainty.

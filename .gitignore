@@ -7,3 +7,5 @@ build/
 .pytest_cache/
 .DS_Store
 uv.lock
+
+reproduce/data/
