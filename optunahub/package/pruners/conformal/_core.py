@@ -65,9 +65,13 @@ def _order(alpha: float, n: int) -> int:
     return math.ceil((1 - alpha) * (n + 1))
 
 
-def calibration_size(alpha: float = 0.05, good_fraction: float | None = None,
-                     guarantee: str = "joint", confidence: float = 0.95,
-                     max_runs: int = 1_000_000) -> int:
+def calibration_size(
+    alpha: float = 0.05,
+    good_fraction: float | None = None,
+    guarantee: str = "joint",
+    confidence: float = 0.95,
+    max_runs: int = 1_000_000,
+) -> int:
     """Smallest number of completed calibration runs at which `KillRule.fit` gives a usable rule.
 
     With `good_fraction=None` and the joint guarantee, this is the hard floor: below it `fit`
@@ -105,7 +109,8 @@ def calibration_size(alpha: float = 0.05, good_fraction: float | None = None,
         if good_fraction is None:
             raise ValueError(
                 f"guarantee='conditional' needs {floor} good calibration runs at alpha={alpha}; "
-                "pass good_fraction to turn that into a number of runs")
+                "pass good_fraction to turn that into a number of runs"
+            )
         n = np.arange(floor, max_runs + 1)
         ok = binom.sf(floor - 1, n, good_fraction) >= confidence
     else:
@@ -120,8 +125,13 @@ def calibration_size(alpha: float = 0.05, good_fraction: float | None = None,
         raise ValueError(
             f"no calibration size up to {max_runs} reaches confidence={confidence} with "
             f"good_fraction={good_fraction} at alpha={alpha}"
-            + ("; a good fraction near or below alpha lets the joint rule kill every run, "
-               "so use guarantee='conditional'" if guarantee == "joint" else ""))
+            + (
+                "; a good fraction near or below alpha lets the joint rule kill every run, "
+                "so use guarantee='conditional'"
+                if guarantee == "joint"
+                else ""
+            )
+        )
     return int(n[hit[0]])
 
 
@@ -130,7 +140,7 @@ def _spearman_cols(M: np.ndarray, y: np.ndarray) -> np.ndarray:
     rm -= rm.mean(axis=0)
     ry = rankdata(y)
     ry -= ry.mean()
-    denom = np.sqrt((rm ** 2).sum(axis=0) * (ry ** 2).sum())
+    denom = np.sqrt((rm**2).sum(axis=0) * (ry**2).sum())
     with np.errstate(invalid="ignore", divide="ignore"):
         return np.where(denom > 0, (rm * ry[:, None]).sum(axis=0) / denom, 0.0)
 
@@ -194,7 +204,8 @@ class KillRule:
         if self.guarantee == "joint" and order > n:
             raise NotEnoughCalibration(
                 f"alpha={self.alpha} needs at least {math.ceil(1 / self.alpha) - 1} calibration "
-                f"runs for any threshold to certify; got {n}")
+                f"runs for any threshold to certify; got {n}"
+            )
 
         finals = Y[:, -1]
         if self.good_threshold is not None:
@@ -210,12 +221,12 @@ class KillRule:
         if self.hold_until_resolved is not None:
             rho = _spearman_cols(P[:, : T - 1], finals)
             self.resolution_ = rho
-            hit = np.flatnonzero(rho[self.min_peek:] >= self.hold_until_resolved)
+            hit = np.flatnonzero(rho[self.min_peek :] >= self.hold_until_resolved)
             j0 = self.min_peek + int(hit[0]) if hit.size else T - 1
 
         good = finals <= tau
         if j0 <= last_eligible:
-            scores = np.where(good, P[:, j0: last_eligible + 1].max(axis=1) - tau, -np.inf)
+            scores = np.where(good, P[:, j0 : last_eligible + 1].max(axis=1) - tau, -np.inf)
         else:
             scores = np.full(n, -np.inf)
         if self.guarantee == "conditional":
@@ -226,7 +237,8 @@ class KillRule:
             if order > m:
                 raise NotEnoughCalibration(
                     f"alpha={self.alpha} with guarantee='conditional' needs at least "
-                    f"{math.ceil(1 / self.alpha) - 1} good calibration runs; got {m} good of {n}")
+                    f"{math.ceil(1 / self.alpha) - 1} good calibration runs; got {m} good of {n}"
+                )
             lam = float(np.sort(scores[good])[order - 1])
         else:
             lam = float(np.sort(scores)[order - 1])
@@ -234,7 +246,10 @@ class KillRule:
             warnings.warn(
                 f"only {int(good.sum())} good calibration runs: at alpha={self.alpha} no finite "
                 "threshold certifies, so the rule kills every run at its first eligible step. "
-                "Raise good_quantile or add calibration runs.", RuntimeWarning, stacklevel=2)
+                "Raise good_quantile or add calibration runs.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
 
         self.tau_, self.lambda_, self.first_peek_ = tau, lam, j0
         self.n_steps_, self.n_calibration_, self.n_good_ = T, n, int(good.sum())
@@ -263,7 +278,7 @@ class KillRule:
         lo, hi = self.first_peek_, min(self.n_steps_, Y.shape[1]) - 2
         if lo > hi:
             return None
-        fire = np.flatnonzero(P[lo: hi + 1] - self.lambda_ > self.tau_)
+        fire = np.flatnonzero(P[lo : hi + 1] - self.lambda_ > self.tau_)
         return lo + int(fire[0]) if fire.size else None
 
     def evaluate(self, curves: ArrayLike) -> dict[str, Any]:
@@ -274,7 +289,7 @@ class KillRule:
         P = np.asarray(self.predictor(Y), dtype=float)
         lo, hi = self.first_peek_, T - 2
         if lo <= hi:
-            fire = P[:, lo: hi + 1] - self.lambda_ > self.tau_
+            fire = P[:, lo : hi + 1] - self.lambda_ > self.tau_
             killed = fire.any(axis=1)
             step = np.where(killed, lo + np.argmax(fire, axis=1), T - 1)
         else:
@@ -282,8 +297,11 @@ class KillRule:
         good = Y[:, -1] <= self.tau_
         fk = int((killed & good).sum())
         return {
-            "n": n, "n_good": int(good.sum()), "n_killed": int(killed.sum()),
-            "false_kills": fk, "joint_false_kill_rate": fk / n,
+            "n": n,
+            "n_good": int(good.sum()),
+            "n_killed": int(killed.sum()),
+            "false_kills": fk,
+            "joint_false_kill_rate": fk / n,
             "conditional_false_kill_rate": fk / int(good.sum()) if good.any() else None,
             "savings": float(1 - (step + 1).sum() / (T * n)),
             "median_kill_step": float(np.median(step[killed])) if killed.any() else None,

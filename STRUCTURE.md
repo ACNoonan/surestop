@@ -62,7 +62,7 @@ optunahub/package/pruners/conformal/
                           the registry entry, self-contained. Merged into optuna/optunahub-registry as
                           pruners/conformal (PR #417, 2026-10-07; 0.3.0 in PR #456, 2026-12-02). This
                           copy is synced to 0.4.0 (adds calibration_size and patience-comparison note),
-                          pending a 0.4.0 registry PR
+                          proposed in registry PR #466
 .github/workflows/test.yml   tests plus the reproduction and both comparisons (the 400-curve half
                           of the patience one), on three Python versions
 ```
