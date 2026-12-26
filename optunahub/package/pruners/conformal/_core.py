@@ -34,17 +34,14 @@ is at most α. It needs at least ⌈1/α⌉ − 1 good calibration runs, and it 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from dataclasses import field
 import math
-from typing import Any
-from typing import Callable
 import warnings
+from dataclasses import dataclass, field
+from typing import Any, Callable
 
 import numpy as np
 from numpy.typing import ArrayLike
 from scipy.stats import rankdata
-
 
 Predictor = Callable[[np.ndarray], np.ndarray]
 
@@ -63,12 +60,77 @@ class NotEnoughCalibration(ValueError):
     """Too few calibration runs for any threshold to certify at this α."""
 
 
+def _order(alpha: float, n: int) -> int:
+    # Rank of the calibration score that becomes the threshold. fit() uses the same expression.
+    return math.ceil((1 - alpha) * (n + 1))
+
+
+def calibration_size(alpha: float = 0.05, good_fraction: float | None = None,
+                     guarantee: str = "joint", confidence: float = 0.95,
+                     max_runs: int = 1_000_000) -> int:
+    """Smallest number of completed calibration runs at which `KillRule.fit` gives a usable rule.
+
+    With `good_fraction=None` and the joint guarantee, this is the hard floor: below it `fit`
+    raises `NotEnoughCalibration` (19 runs at alpha = 0.05).
+
+    With `good_fraction` (the share of runs you expect to end at or below τ), the number of good
+    calibration runs is treated as Binomial(n, good_fraction), and the answer is the smallest n
+    at which, with probability at least `confidence`:
+
+    - `guarantee="conditional"`: there are enough good runs for `fit` not to raise;
+    - `guarantee="joint"`: there are enough good runs for a finite threshold, so the rule does
+      not kill every run at its first eligible step.
+
+    Under the joint guarantee the requirement steps up with n, so a slightly larger n can fall
+    just below `confidence`; the answer is the smallest n that meets it. A good fraction at or
+    below alpha has no answer there: killing every run already keeps "good and killed" within
+    the budget, and the rule does exactly that.
+
+    This sizes the calibration set for the rule to exist. It says nothing about how much compute
+    the rule then saves.
+    """
+    from scipy.stats import binom
+
+    if not 0 < alpha < 1:
+        raise ValueError("alpha must lie in (0, 1)")
+    if guarantee not in ("joint", "conditional"):
+        raise ValueError('guarantee must be "joint" or "conditional"')
+    if not 0 < confidence < 1:
+        raise ValueError("confidence must lie in (0, 1)")
+    if good_fraction is not None and not 0 < good_fraction <= 1:
+        raise ValueError("good_fraction must lie in (0, 1]")
+
+    floor = next(n for n in range(1, max_runs + 1) if _order(alpha, n) <= n)
+    if guarantee == "conditional":
+        if good_fraction is None:
+            raise ValueError(
+                f"guarantee='conditional' needs {floor} good calibration runs at alpha={alpha}; "
+                "pass good_fraction to turn that into a number of runs")
+        n = np.arange(floor, max_runs + 1)
+        ok = binom.sf(floor - 1, n, good_fraction) >= confidence
+    else:
+        if good_fraction is None:
+            return floor
+        n = np.arange(floor, max_runs + 1)
+        order = np.ceil((1 - alpha) * (n + 1))
+        # The threshold is finite when fewer than `order` calibration runs are not good.
+        ok = binom.cdf(order - 1, n, 1 - good_fraction) >= confidence
+    hit = np.flatnonzero(ok)
+    if not hit.size:
+        raise ValueError(
+            f"no calibration size up to {max_runs} reaches confidence={confidence} with "
+            f"good_fraction={good_fraction} at alpha={alpha}"
+            + ("; a good fraction near or below alpha lets the joint rule kill every run, "
+               "so use guarantee='conditional'" if guarantee == "joint" else ""))
+    return int(n[hit[0]])
+
+
 def _spearman_cols(M: np.ndarray, y: np.ndarray) -> np.ndarray:
     rm = rankdata(M, axis=0)
     rm -= rm.mean(axis=0)
     ry = rankdata(y)
     ry -= ry.mean()
-    denom = np.sqrt((rm**2).sum(axis=0) * (ry**2).sum())
+    denom = np.sqrt((rm ** 2).sum(axis=0) * (ry ** 2).sum())
     with np.errstate(invalid="ignore", divide="ignore"):
         return np.where(denom > 0, (rm * ry[:, None]).sum(axis=0) / denom, 0.0)
 
@@ -128,12 +190,11 @@ class KillRule:
         if self.guarantee not in ("joint", "conditional"):
             raise ValueError('guarantee must be "joint" or "conditional"')
         n, T = Y.shape
-        order = math.ceil((1 - self.alpha) * (n + 1))
+        order = _order(self.alpha, n)
         if self.guarantee == "joint" and order > n:
             raise NotEnoughCalibration(
                 f"alpha={self.alpha} needs at least {math.ceil(1 / self.alpha) - 1} calibration "
-                f"runs for any threshold to certify; got {n}"
-            )
+                f"runs for any threshold to certify; got {n}")
 
         finals = Y[:, -1]
         if self.good_threshold is not None:
@@ -149,24 +210,23 @@ class KillRule:
         if self.hold_until_resolved is not None:
             rho = _spearman_cols(P[:, : T - 1], finals)
             self.resolution_ = rho
-            hit = np.flatnonzero(rho[self.min_peek :] >= self.hold_until_resolved)
+            hit = np.flatnonzero(rho[self.min_peek:] >= self.hold_until_resolved)
             j0 = self.min_peek + int(hit[0]) if hit.size else T - 1
 
         good = finals <= tau
         if j0 <= last_eligible:
-            scores = np.where(good, P[:, j0 : last_eligible + 1].max(axis=1) - tau, -np.inf)
+            scores = np.where(good, P[:, j0: last_eligible + 1].max(axis=1) - tau, -np.inf)
         else:
             scores = np.full(n, -np.inf)
         if self.guarantee == "conditional":
             # Rank among the good runs only. A new good run is exchangeable with these m, so its
             # score exceeds the k-th smallest of them with probability at most 1 − k/(m+1) ≤ α.
             m = int(good.sum())
-            order = math.ceil((1 - self.alpha) * (m + 1))
+            order = _order(self.alpha, m)
             if order > m:
                 raise NotEnoughCalibration(
                     f"alpha={self.alpha} with guarantee='conditional' needs at least "
-                    f"{math.ceil(1 / self.alpha) - 1} good calibration runs; got {m} good of {n}"
-                )
+                    f"{math.ceil(1 / self.alpha) - 1} good calibration runs; got {m} good of {n}")
             lam = float(np.sort(scores[good])[order - 1])
         else:
             lam = float(np.sort(scores)[order - 1])
@@ -174,10 +234,7 @@ class KillRule:
             warnings.warn(
                 f"only {int(good.sum())} good calibration runs: at alpha={self.alpha} no finite "
                 "threshold certifies, so the rule kills every run at its first eligible step. "
-                "Raise good_quantile or add calibration runs.",
-                RuntimeWarning,
-                stacklevel=2,
-            )
+                "Raise good_quantile or add calibration runs.", RuntimeWarning, stacklevel=2)
 
         self.tau_, self.lambda_, self.first_peek_ = tau, lam, j0
         self.n_steps_, self.n_calibration_, self.n_good_ = T, n, int(good.sum())
@@ -206,7 +263,7 @@ class KillRule:
         lo, hi = self.first_peek_, min(self.n_steps_, Y.shape[1]) - 2
         if lo > hi:
             return None
-        fire = np.flatnonzero(P[lo : hi + 1] - self.lambda_ > self.tau_)
+        fire = np.flatnonzero(P[lo: hi + 1] - self.lambda_ > self.tau_)
         return lo + int(fire[0]) if fire.size else None
 
     def evaluate(self, curves: ArrayLike) -> dict[str, Any]:
@@ -217,7 +274,7 @@ class KillRule:
         P = np.asarray(self.predictor(Y), dtype=float)
         lo, hi = self.first_peek_, T - 2
         if lo <= hi:
-            fire = P[:, lo : hi + 1] - self.lambda_ > self.tau_
+            fire = P[:, lo: hi + 1] - self.lambda_ > self.tau_
             killed = fire.any(axis=1)
             step = np.where(killed, lo + np.argmax(fire, axis=1), T - 1)
         else:
@@ -225,11 +282,8 @@ class KillRule:
         good = Y[:, -1] <= self.tau_
         fk = int((killed & good).sum())
         return {
-            "n": n,
-            "n_good": int(good.sum()),
-            "n_killed": int(killed.sum()),
-            "false_kills": fk,
-            "joint_false_kill_rate": fk / n,
+            "n": n, "n_good": int(good.sum()), "n_killed": int(killed.sum()),
+            "false_kills": fk, "joint_false_kill_rate": fk / n,
             "conditional_false_kill_rate": fk / int(good.sum()) if good.any() else None,
             "savings": float(1 - (step + 1).sum() / (T * n)),
             "median_kill_step": float(np.median(step[killed])) if killed.any() else None,

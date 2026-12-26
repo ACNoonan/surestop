@@ -2,7 +2,7 @@
 
 from .core import KillRule, NotEnoughCalibration, calibration_size, last_value
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = ["KillRule", "NotEnoughCalibration", "calibration_size", "last_value", "ConformalPruner"]
 
 

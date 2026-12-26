@@ -101,8 +101,7 @@ default, `guarantee="joint"`, bounds the fraction of all runs that are good and 
 
 ### How many calibration runs
 
-`calibration_size` answers that before you spend the runs. It is on `main` and not yet in a PyPI
-release.
+`calibration_size` answers that before you spend the runs. New in 0.4.0.
 
 ```python
 from surestop import calibration_size
@@ -144,8 +143,9 @@ module = optunahub.load_module(package="pruners/conformal")
 pruner = module.ConformalPruner(n_calibration=60, alpha=0.05)
 ```
 
-The registry entry is the 0.3.0 pruner, with both guarantees
-([registry PR #456](https://github.com/optuna/optunahub-registry/pull/456), merged 2026-12-02).
+The registry entry is currently the 0.3.0 pruner, with both guarantees
+([registry PR #456](https://github.com/optuna/optunahub-registry/pull/456), merged 2026-12-02);
+`optunahub/` in this repo is synced to 0.4.0 (`calibration_size`) pending a registry PR.
 
 ## The rule
 
@@ -400,7 +400,7 @@ python reproduce/patience_baselines.py --lcbench --fetch --check
 | `tests/` | both bounds hold on synthetic exchangeable runs, the same assertions fail on a rule that leaks 2× its budget, the baseline pruners match Optuna's, and the patience comparison uses the package's rule |
 | `reproduce/` | the 400 curves, the pre-registered splits and targets, and three scripts with their committed output: the reproduction, the comparison against median and ASHA, and the comparison against patience stopping (which downloads LCBench) |
 | `docs/` | the write-up, the prior-art sweep, and the frozen hyperparameter prior the curves were drawn from |
-| `optunahub/` | the source of the OptunaHub registry entry `pruners/conformal` (this copy is 0.3.0 and matches the registry since PR #456 merged) |
+| `optunahub/` | the source of the OptunaHub registry entry `pruners/conformal` (synced to 0.4.0; registry is at 0.3.0 from PR #456 pending a 0.4.0 PR) |
 
 ## Related work
 

@@ -60,9 +60,9 @@ docs/
   hyperparameter-prior.md the frozen prior every curve was drawn from
 optunahub/package/pruners/conformal/
                           the registry entry, self-contained. Merged into optuna/optunahub-registry as
-                          pruners/conformal (PR #417, 2026-10-07). This copy is 0.3.0, with the
-                          conditional guarantee, and matches the registry since PR #456 merged
-                          (2026-12-02); keep the two identical
+                          pruners/conformal (PR #417, 2026-10-07; 0.3.0 in PR #456, 2026-12-02). This
+                          copy is synced to 0.4.0 (adds calibration_size and patience-comparison note),
+                          pending a 0.4.0 registry PR
 .github/workflows/test.yml   tests plus the reproduction and both comparisons (the 400-curve half
                           of the patience one), on three Python versions
 ```
