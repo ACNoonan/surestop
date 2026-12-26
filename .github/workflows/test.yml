@@ -13,6 +13,5 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[test]"
       - run: pytest -q
-      - run: python reproduce/reproduce_cc03c.py
-      - run: python reproduce/baselines_cc03c.py --check
-      - run: python reproduce/patience_baselines.py --check
+      - run: bash reproduce/reproduce.sh
+      - run: bash reproduce/negative_control.sh

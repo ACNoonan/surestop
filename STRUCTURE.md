@@ -38,6 +38,10 @@ tests/
 reproduce/
   cc03c_pool.json         400 curves × 50 evaluations, with each run's sampled config
   cc03c_targets.json      alpha, tau, both pre-registered splits, and every number recorded at close
+  SHA256SUMS              SHA-256 digests for the shipped pool, targets, and committed result tables
+  reproduce.sh            verifies SHA256SUMS and runs reproduce_cc03c.py + both CI baseline checks
+  negative_control.sh     copies reproduce/ to a temp dir, tampers with pool/targets/results, and
+                          asserts checksum verification and recomputation both exit non-zero
   reproduce_cc03c.py      re-runs the shipped rule on the splits and compares
   reproduce_cc03c_RESULTS.txt   committed output
   baselines_cc03c.py      whole-sweep comparison: SureStop against median pruning and ASHA,
